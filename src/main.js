@@ -751,7 +751,11 @@ module.exports = class FolderPalettePlugin extends Plugin {
     this.observer = new MutationObserver((mutations) => {
       const explorerChanged = mutations.some((mutation) => {
         if (mutation.type === "attributes") {
-          return mutation.target instanceof Element && mutation.target.classList.contains("nav-folder");
+          // A classList operation can emit a mutation even when the class list did not change.
+          const { target, attributeName, oldValue } = mutation;
+          return target instanceof Element
+            && target.classList.contains("nav-folder")
+            && target.getAttribute(attributeName) !== oldValue;
         }
         if (mutation.type !== "childList" || mutation.addedNodes.length === 0) return false;
         return Array.from(mutation.addedNodes).some((node) => {
@@ -765,6 +769,7 @@ module.exports = class FolderPalettePlugin extends Plugin {
       childList: true,
       subtree: true,
       attributes: true,
+      attributeOldValue: true,
       attributeFilter: ["class", "aria-expanded"],
     });
     this.register(() => this.observer?.disconnect());
@@ -929,7 +934,6 @@ module.exports = class FolderPalettePlugin extends Plugin {
       guideLayer.setAttribute("aria-hidden", "true");
       row.append(guideLayer);
     }
-    guideLayer.replaceChildren();
 
     const positions = new Set();
     let ancestor = row.parentElement;
@@ -941,7 +945,13 @@ module.exports = class FolderPalettePlugin extends Plugin {
       ancestor = ancestor.parentElement;
     }
 
-    for (const position of Array.from(positions).sort((first, second) => first - second)) {
+    // Replacing identical guides wakes other plugins that observe the folder tree.
+    const sorted = Array.from(positions).sort((first, second) => first - second);
+    if (guideLayer.children.length === sorted.length
+      && sorted.every((position, index) => guideLayer.children[index].style.left === `${position}px`)) return;
+
+    guideLayer.replaceChildren();
+    for (const position of sorted) {
       const guide = document.createElement("span");
       guide.className = "folder-palette-guide";
       guide.style.left = `${position}px`;
